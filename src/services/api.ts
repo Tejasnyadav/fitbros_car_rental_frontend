@@ -106,6 +106,18 @@ export const bookingService = {
     const res = await api.post<{ message: string; booking: Booking }>(`/bookings/${id}/verify-payment`, data);
     return res.data;
   },
+  createBalanceRazorpayOrder: async (id: string) => {
+    const res = await api.post<{ orderId: string; amount: number; currency: string; keyId: string; mode: string }>(`/bookings/${id}/balance/razorpay-order`);
+    return res.data;
+  },
+  verifyBalanceRazorpayPayment: async (id: string, data: {
+    razorpay_payment_id: string;
+    razorpay_order_id: string;
+    razorpay_signature: string;
+  }) => {
+    const res = await api.post<{ message: string }>(`/bookings/${id}/balance/verify-payment`, data);
+    return res.data;
+  },
   // Admin Booking Operations
   adminList: async (params?: { dateFilter?: string; status?: string; startDate?: string; endDate?: string }) => {
     const res = await api.get<{ bookings: Booking[] }>('/admin/bookings', { params });
@@ -121,6 +133,18 @@ export const bookingService = {
   },
   adminSetDiscount: async (id: string, data: { discountType: 'NONE' | 'FIXED' | 'PERCENTAGE'; discountValue: number }) => {
     const res = await api.put<{ message: string; booking: Booking; amounts: { subtotal: number; discountAmount: number; taxAmount: number; totalAmount: number } }>(`/admin/bookings/${id}/discount`, data);
+    return res.data;
+  },
+  adminSetAdvance: async (id: string, advanceAmount: number | null) => {
+    const res = await api.put<{
+      message: string;
+      booking: Booking;
+      amounts: { totalAmount: number; advanceAmount: number; balanceAmount: number };
+    }>(`/admin/bookings/${id}/advance`, { advanceAmount });
+    return res.data;
+  },
+  adminMarkBalancePaymentReceived: async (id: string, method: PaymentMethod) => {
+    const res = await api.post<{ message: string }>(`/admin/bookings/${id}/balance/mark-paid`, { method });
     return res.data;
   },
   adminExportInvoices: async (month: string) => {

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { isAxiosError } from 'axios';
 import { useRouter } from 'next/navigation';
 import { bookingService } from '../../services/api';
 import { Booking, Notification } from '../../types';
@@ -8,6 +9,8 @@ import { printBookingInvoice } from '../../utils/invoice';
 import { Award, AlertTriangle, CreditCard, QrCode, FileText, CheckCircle2, ChevronRight, HelpCircle, Users } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
+
+const roundCurrency = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 export default function UserDashboardPage() {
   const router = useRouter();
@@ -21,6 +24,9 @@ export default function UserDashboardPage() {
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Card' | 'Cash'>('UPI');
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [payingBalanceId, setPayingBalanceId] = useState<string | null>(null);
+  const [balancePaymentError, setBalancePaymentError] = useState<string | null>(null);
+  const [balancePaymentErrorBookingId, setBalancePaymentErrorBookingId] = useState<string | null>(null);
 
   const fetchDashboardData = async () => {
     try {
@@ -63,9 +69,9 @@ export default function UserDashboardPage() {
     // Calculate total
     const diff = new Date(activeBooking.toDate).getTime() - new Date(activeBooking.fromDate).getTime();
     const days = Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
-    const subtotal = activeBooking.car.pricePerDay * days;
+    const subtotal = roundCurrency(activeBooking.car.pricePerDay * days);
     const discountAmount = activeBooking.discountAmount || 0;
-    const total = subtotal - discountAmount + Math.round((subtotal - discountAmount) * 0.05);
+    const total = roundCurrency(subtotal - discountAmount + roundCurrency((subtotal - discountAmount) * 0.05));
 
     if (paymentMethod === 'Cash') {
       try {
@@ -158,6 +164,78 @@ export default function UserDashboardPage() {
     }
   };
 
+  const handlePayBalance = async (booking: Booking) => {
+    if (payingBalanceId || booking.balancePayment?.status !== 'PENDING') return;
+    setPayingBalanceId(booking.id);
+    setBalancePaymentError(null);
+    setBalancePaymentErrorBookingId(null);
+
+    if (!(window as any).Razorpay) {
+      setBalancePaymentError('Razorpay payment gateway is loading, please try again in a moment.');
+      setBalancePaymentErrorBookingId(booking.id);
+      setPayingBalanceId(null);
+      return;
+    }
+
+    try {
+      const orderData = await bookingService.createBalanceRazorpayOrder(booking.id);
+      const frontendKey = (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
+      const backendKey = (orderData.keyId || '').trim();
+      const selectedKey = frontendKey || backendKey;
+
+      if (!selectedKey) {
+        setBalancePaymentError('Razorpay public key is missing. Check the frontend environment configuration.');
+        setBalancePaymentErrorBookingId(booking.id);
+        setPayingBalanceId(null);
+        return;
+      }
+
+      const options = {
+        key: selectedKey,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'FitBros Car Rental',
+        description: `Remaining balance for ${booking.car.name}`,
+        order_id: orderData.orderId,
+        handler: async (response: {
+          razorpay_payment_id: string;
+          razorpay_order_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            await bookingService.verifyBalanceRazorpayPayment(booking.id, response);
+            await fetchDashboardData();
+          } catch (error: unknown) {
+            const message = isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
+            setBalancePaymentError(message || 'Balance payment verification failed.');
+            setBalancePaymentErrorBookingId(booking.id);
+          } finally {
+            setPayingBalanceId(null);
+          }
+        },
+        prefill: {
+          name: booking.user?.name || '',
+          email: booking.user?.email || '',
+          contact: booking.user?.phone
+            ? booking.user.phone.replace(/[^0-9]/g, '').slice(-10)
+            : '9999999999'
+        },
+        theme: { color: '#FACC15' },
+        modal: {
+          ondismiss: () => setPayingBalanceId(null)
+        }
+      };
+
+      const razorpay = new (window as any).Razorpay(options);
+      razorpay.open();
+    } catch (error: unknown) {
+      const message = isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
+      setBalancePaymentError(message || 'Failed to initiate balance payment.');
+      setBalancePaymentErrorBookingId(booking.id);
+      setPayingBalanceId(null);
+    }
+  };
+
   const getTimelineSteps = (status: Booking['status']) => {
     // Defines step labels and maps if complete
     const steps = [
@@ -171,11 +249,14 @@ export default function UserDashboardPage() {
   };
 
   const rentalSubtotal = activeBooking
-    ? activeBooking.car.pricePerDay * Math.max(1, Math.ceil((new Date(activeBooking.toDate).getTime() - new Date(activeBooking.fromDate).getTime()) / (1000 * 60 * 60 * 24)))
+    ? roundCurrency(activeBooking.car.pricePerDay * Math.max(1, Math.ceil((new Date(activeBooking.toDate).getTime() - new Date(activeBooking.fromDate).getTime()) / (1000 * 60 * 60 * 24))))
     : 0;
   const rentalDiscount = activeBooking?.discountAmount || 0;
-  const rentalTax = Math.round((rentalSubtotal - rentalDiscount) * 0.05);
-  const rentalTotal = rentalSubtotal - rentalDiscount + rentalTax;
+  const rentalTax = roundCurrency((rentalSubtotal - rentalDiscount) * 0.05);
+  const rentalTotal = roundCurrency(rentalSubtotal - rentalDiscount + rentalTax);
+  const initialPaymentDue = activeBooking
+    ? activeBooking.advanceAmount ?? rentalTotal
+    : rentalTotal;
 
   const downloadReceiptMock = (booking: Booking) => {
     if (!booking.invoice) {
@@ -306,8 +387,17 @@ export default function UserDashboardPage() {
                   <span>Tax (5%)</span><span>₹{rentalTax.toFixed(2)}</span>
                 </div>
                 <div className="mt-2 flex justify-between border-t border-white/10 pt-3 font-bold text-white">
-                  <span>Total due</span><span className="text-yellow-400">₹{rentalTotal.toFixed(2)}</span>
+                  <span>Full booking total</span><span className="text-yellow-400">₹{rentalTotal.toFixed(2)}</span>
                 </div>
+                <div className="flex justify-between py-1.5 font-bold text-white">
+                  <span>Due before trip</span><span>₹{initialPaymentDue.toFixed(2)}</span>
+                </div>
+                {rentalTotal > initialPaymentDue && (
+                  <div className="flex justify-between text-gray-400">
+                    <span>Remaining balance after trip</span>
+                    <span>₹{(rentalTotal - initialPaymentDue).toFixed(2)}</span>
+                  </div>
+                )}
               </div>
 
               {paymentError && (
@@ -378,7 +468,7 @@ export default function UserDashboardPage() {
                     </div>
                     <p className="text-xs font-bold text-white">Online Payment Gateway (Razorpay)</p>
                     <p className="text-[10px] text-gray-400 mt-2 max-w-sm leading-relaxed">
-                      You will pay securely via Cards, UPI (GPay, PhonePe, Paytm, BHIM), Netbanking, or Wallets in the secure checkout window.
+                      Pay ₹{initialPaymentDue.toFixed(2)} securely via Cards, UPI (GPay, PhonePe, Paytm, BHIM), Netbanking, or Wallets. Any remaining balance is due after the trip is completed.
                     </p>
                   </div>
                 )}
@@ -387,7 +477,7 @@ export default function UserDashboardPage() {
                   <div>
                     <p className="text-xs font-bold text-white">Cash / On-site Payment Confirmation</p>
                     <p className="text-[10px] text-gray-400 mt-1 leading-relaxed">
-                      You will pay directly at the preferred hub location during pickup. Admin must manually verify receipt of cash to unlock booking access.
+                      Pay ₹{initialPaymentDue.toFixed(2)} at the preferred hub during pickup. Admin must verify receipt before the booking is confirmed. Any remaining balance is due after the trip is completed.
                     </p>
                   </div>
                 )}
@@ -403,6 +493,29 @@ export default function UserDashboardPage() {
                   {paying ? 'Verifying payment callback...' : 'Pay & Confirm'}
                 </button>
               </div>
+            </div>
+          )}
+          {activeBooking.status === 'COMPLETED' && activeBooking.balancePayment?.status === 'PENDING' && (
+            <div className="glass-panel rounded-2xl border border-yellow-400/20 bg-yellow-400/5 p-5 sm:p-6">
+              <h3 className="flex items-center gap-2 font-bold text-white">
+                <CreditCard className="h-4 w-4 text-yellow-400" /> Remaining trip balance
+              </h3>
+              <p className="mt-2 text-xs text-gray-400">
+                Your trip is complete. Pay the remaining ₹{activeBooking.balancePayment.amount.toFixed(2)} securely online.
+              </p>
+              {balancePaymentError && balancePaymentErrorBookingId === activeBooking.id && (
+                <p className="mt-3 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
+                  {balancePaymentError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => handlePayBalance(activeBooking)}
+                disabled={payingBalanceId !== null}
+                className="mt-4 rounded-lg bg-yellow-400 px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-black hover:bg-yellow-300 disabled:opacity-50"
+              >
+                {payingBalanceId === activeBooking.id ? 'Verifying balance payment...' : 'Pay Remaining Balance'}
+              </button>
             </div>
           )}
         </div>
@@ -448,7 +561,12 @@ export default function UserDashboardPage() {
                 <div className="flex justify-between items-center border-t border-white/5 pt-3">
                   <div>
                     <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Total Amount Paid</span>
-                    <span className="text-xs font-bold text-white">₹{booking.payment?.amount || 0}</span>
+                    <span className="text-xs font-bold text-white">
+                      ₹{(
+                        (booking.payment?.amount || 0)
+                        + (booking.balancePayment?.status === 'COMPLETED' ? booking.balancePayment.amount : 0)
+                      ).toFixed(2)}
+                    </span>
                   </div>
                   {booking.invoice && (
                     <button 
@@ -459,6 +577,24 @@ export default function UserDashboardPage() {
                     </button>
                   )}
                 </div>
+                {booking.balancePayment?.status === 'PENDING' && booking.status === 'CLOSED' && (
+                  <div className="border-t border-white/5 pt-3">
+                    <p className="text-xs text-gray-300">
+                      Remaining balance due: <span className="font-bold text-yellow-400">₹{booking.balancePayment.amount.toFixed(2)}</span>
+                    </p>
+                    {balancePaymentError && balancePaymentErrorBookingId === booking.id && (
+                      <p className="mt-2 text-[10px] text-red-400">{balancePaymentError}</p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handlePayBalance(booking)}
+                      disabled={payingBalanceId !== null}
+                      className="mt-3 w-full rounded-lg bg-yellow-400 px-4 py-2.5 text-[10px] font-extrabold uppercase tracking-wider text-black hover:bg-yellow-300 disabled:opacity-50"
+                    >
+                      {payingBalanceId === booking.id ? 'Verifying payment...' : 'Pay Remaining Balance'}
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

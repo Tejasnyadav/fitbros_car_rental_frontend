@@ -51,10 +51,12 @@ export interface Booking {
   discountType?: 'NONE' | 'FIXED' | 'PERCENTAGE' | null;
   discountValue?: number | null;
   discountAmount?: number | null;
+  advanceAmount?: number | null;
   status: BookingStatus;
   documents?: Document;
   agreement?: Agreement;
   payment?: Payment;
+  balancePayment?: BalancePayment | null;
   invoice?: Invoice;
   extensions?: BookingExtension[];
   createdAt: string;
@@ -102,6 +104,18 @@ export interface Payment {
   amount: number;
   status: PaymentStatus;
   createdAt: string;
+}
+
+export interface BalancePayment {
+  id: string;
+  bookingId: string;
+  amount: number;
+  method?: PaymentMethod | null;
+  status: PaymentStatus;
+  razorpayOrderId?: string | null;
+  razorpayPaymentId?: string | null;
+  createdAt: string;
+  paidAt?: string | null;
 }
 
 export interface Invoice {

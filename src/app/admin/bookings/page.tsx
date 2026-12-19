@@ -72,6 +72,8 @@ export default function AdminBookingsPage() {
   const [previewTitle, setPreviewTitle] = useState<string>('');
   const [discountType, setDiscountType] = useState<'NONE' | 'FIXED' | 'PERCENTAGE'>('NONE');
   const [discountValue, setDiscountValue] = useState('0');
+  const [advanceAmount, setAdvanceAmount] = useState('');
+  const [balancePaymentMethod, setBalancePaymentMethod] = useState<PaymentMethod>('Cash');
   const [extensionDays, setExtensionDays] = useState('1');
   const [extensionPaymentMethod, setExtensionPaymentMethod] = useState<PaymentMethod>('Cash');
   const [invoiceMonth, setInvoiceMonth] = useState(() => {
@@ -114,6 +116,7 @@ export default function AdminBookingsPage() {
       setSelectedBooking(details);
       setDiscountType(details.discountType || 'NONE');
       setDiscountValue(String(details.discountValue || 0));
+      setAdvanceAmount(details.advanceAmount == null ? '' : String(details.advanceAmount));
     } catch (err) {
       if (requestId === bookingDetailsRequest.current) {
         alert('Failed to query booking detailed information.');
@@ -141,6 +144,51 @@ export default function AdminBookingsPage() {
     } catch (err: unknown) {
       const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
       alert(message || 'Failed to save booking discount.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleSaveAdvance = async () => {
+    if (!selectedBooking || processing) return;
+    const rawAmount = advanceAmount.trim();
+    const amount = rawAmount === '' ? null : Number(rawAmount);
+    if (amount !== null && (!Number.isFinite(amount) || amount <= 0)) {
+      alert('Enter a positive advance amount, or leave it blank to require full payment.');
+      return;
+    }
+
+    setProcessing(true);
+    try {
+      const result = await bookingService.adminSetAdvance(selectedBooking.id, amount);
+      const refreshed = await bookingService.getDetails(selectedBooking.id);
+      setSelectedBooking(refreshed);
+      setAdvanceAmount(refreshed.advanceAmount == null ? '' : String(refreshed.advanceAmount));
+      await fetchBookings();
+      alert(result.message);
+    } catch (err: unknown) {
+      const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
+      alert(message || 'Failed to save the advance amount.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleMarkBalancePaymentReceived = async () => {
+    if (!selectedBooking || processing) return;
+    setProcessing(true);
+    try {
+      const result = await bookingService.adminMarkBalancePaymentReceived(
+        selectedBooking.id,
+        balancePaymentMethod
+      );
+      const refreshed = await bookingService.getDetails(selectedBooking.id);
+      setSelectedBooking(refreshed);
+      await fetchBookings();
+      alert(result.message);
+    } catch (err: unknown) {
+      const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
+      alert(message || 'Failed to record the remaining balance.');
     } finally {
       setProcessing(false);
     }
@@ -752,9 +800,56 @@ export default function AdminBookingsPage() {
                       <span className="text-white text-[10px]">{selectedBooking.payment.method || 'Unknown'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-500 text-[10px]">Total Paid</span>
+                      <span className="text-gray-500 text-[10px]">Initial payment</span>
                       <span className="text-yellow-400 text-[11px] font-bold">INR {selectedBooking.payment.amount.toFixed(2)}</span>
                     </div>
+                    {selectedBooking.balancePayment && (
+                      <div className="flex flex-col gap-2 border-t border-white/5 pt-2">
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 text-[10px]">Remaining balance</span>
+                          <span className="text-white text-[10px] font-bold">
+                            ₹{selectedBooking.balancePayment.amount.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-500 text-[10px]">Balance status</span>
+                          <span className={selectedBooking.balancePayment.status === 'COMPLETED' ? 'text-green-400 text-[10px] font-bold' : 'text-yellow-400 text-[10px] font-bold'}>
+                            {selectedBooking.balancePayment.status}
+                            {selectedBooking.balancePayment.method ? ` · ${selectedBooking.balancePayment.method}` : ''}
+                          </span>
+                        </div>
+                        {selectedBooking.balancePayment.status === 'PENDING'
+                          && (selectedBooking.status === 'COMPLETED' || selectedBooking.status === 'CLOSED') && (
+                            <>
+                              <label htmlFor="balance-payment-method" className="text-[9px] uppercase tracking-widest text-gray-400 font-bold">
+                                Record balance collected via
+                              </label>
+                              <select
+                                id="balance-payment-method"
+                                value={balancePaymentMethod}
+                                onChange={(event) => setBalancePaymentMethod(event.target.value as PaymentMethod)}
+                                disabled={processing}
+                                className="w-full rounded-lg border border-white/10 bg-[#171717] px-3 py-2 text-xs text-white"
+                              >
+                                <option value="Cash">Cash</option>
+                                <option value="UPI">UPI</option>
+                                <option value="Card">Card</option>
+                                <option value="NetBanking">Net Banking</option>
+                                <option value="Wallet">Wallet</option>
+                                <option value="Other">Other</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={handleMarkBalancePaymentReceived}
+                                disabled={processing}
+                                className="w-full rounded-lg bg-green-500/10 py-2 text-[10px] font-bold text-green-400 hover:bg-green-500/20 disabled:opacity-50"
+                              >
+                                {processing ? 'Recording...' : 'Mark Balance Collected'}
+                              </button>
+                            </>
+                          )}
+                      </div>
+                    )}
                     {selectedBooking.invoice && (
                       <div className="flex flex-col gap-2 border-t border-white/5 pt-2 mt-1">
                         <div className="flex justify-between">
@@ -862,6 +957,81 @@ export default function AdminBookingsPage() {
                   >
                     {processing ? 'Saving...' : 'Save Discount'}
                   </button>
+                  {(() => {
+                    const savedPrice = getBookingPricePreview(
+                      selectedBooking,
+                      selectedBooking.discountType || 'NONE',
+                      selectedBooking.discountValue || 0
+                    );
+                    const amount = advanceAmount.trim() === '' ? null : Number(advanceAmount);
+                    const remaining = savedPrice && amount !== null
+                      ? roundCurrency(savedPrice.discountedTotal - amount)
+                      : 0;
+                    const advanceIsValid = savedPrice !== null && (
+                      amount === null
+                      || (
+                        Number.isFinite(amount)
+                        && amount > 0
+                        && amount <= savedPrice.discountedTotal
+                        && (remaining === 0 || remaining >= 1)
+                        && Math.abs(amount - roundCurrency(amount)) < 0.000001
+                      )
+                    );
+
+                    return (
+                      <div className="flex flex-col gap-2 border-t border-white/5 pt-4">
+                        <div>
+                          <span className="text-[9px] uppercase tracking-widest text-gray-500 font-bold">Advance payment</span>
+                          <p className="mt-1 text-[10px] text-gray-500">
+                            Set a fixed INR amount due before the trip. The remaining balance is payable after trip completion. Leave blank for full payment before pickup.
+                          </p>
+                        </div>
+                        <label htmlFor="booking-advance-amount" className="text-[10px] font-semibold text-gray-400">
+                          Advance (INR)
+                        </label>
+                        <input
+                          id="booking-advance-amount"
+                          type="number"
+                          min={1}
+                          max={savedPrice?.discountedTotal}
+                          step="0.01"
+                          value={advanceAmount}
+                          onChange={(event) => setAdvanceAmount(event.target.value)}
+                          disabled={processing}
+                          className="w-full rounded-lg border border-white/10 bg-[#171717] px-3 py-2 text-xs text-white"
+                        />
+                        {savedPrice && (
+                          <div className="rounded-lg bg-[#0A0A0A] p-3 text-[10px]">
+                            <div className="flex justify-between text-gray-400">
+                              <span>Booking total after discount and tax</span>
+                              <span>₹{savedPrice.discountedTotal.toFixed(2)}</span>
+                            </div>
+                            <div className="mt-1 flex justify-between text-yellow-400">
+                              <span>Due before trip</span>
+                              <span>₹{(amount ?? savedPrice.discountedTotal).toFixed(2)}</span>
+                            </div>
+                            <div className="mt-1 flex justify-between text-gray-400">
+                              <span>Due after trip completion</span>
+                              <span>₹{(amount === null ? 0 : Math.max(0, remaining)).toFixed(2)}</span>
+                            </div>
+                          </div>
+                        )}
+                        {!advanceIsValid && (
+                          <p className="text-[10px] text-red-400">
+                            Advance must be valid, no greater than the booking total, and leave at least ₹1 if a balance remains.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleSaveAdvance}
+                          disabled={processing || !advanceIsValid}
+                          className="w-full rounded-lg border border-yellow-400/20 bg-yellow-400/5 py-2.5 text-[10px] font-extrabold uppercase tracking-wider text-yellow-400 hover:bg-yellow-400/10 disabled:opacity-50"
+                        >
+                          {processing ? 'Saving...' : 'Save Advance'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1125,7 +1295,10 @@ export default function AdminBookingsPage() {
                     <div className="flex justify-between"><span>Tax (5%)</span><span>₹{amounts.tax.toFixed(2)}</span></div>
                     <div className="flex justify-between border-t-2 border-slate-800 pt-3 text-lg font-extrabold"><span>Total paid</span><span>₹{amounts.total.toFixed(2)}</span></div>
                     <p className="pt-1 text-right text-xs text-slate-500">
-                      Paid via {selectedBooking.payment?.method || 'N/A'} · {selectedBooking.payment?.status || 'N/A'}
+                      Paid via {selectedBooking.payment?.method || 'N/A'}
+                      {selectedBooking.balancePayment?.status === 'COMPLETED' && selectedBooking.balancePayment.method
+                        ? ` + ${selectedBooking.balancePayment.method}`
+                        : ''} · {selectedBooking.balancePayment?.status === 'COMPLETED' ? 'COMPLETED' : selectedBooking.payment?.status || 'N/A'}
                     </p>
                   </div>
 

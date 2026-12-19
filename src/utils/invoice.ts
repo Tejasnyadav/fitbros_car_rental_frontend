@@ -51,7 +51,7 @@ export const printBookingInvoice = (booking: Booking) => {
     <section class="totals"><div><span>Subtotal</span><span>₹${amounts.subtotal.toFixed(2)}</span></div>
     <div><span>Discount</span><span>-₹${amounts.discount.toFixed(2)}</span></div><div><span>Tax (5%)</span><span>₹${amounts.tax.toFixed(2)}</span></div>
     <div class="grand"><span>Total paid</span><span>₹${amounts.total.toFixed(2)}</span></div></section>
-    <div class="muted">Payment method: ${escapeHtml(booking.payment?.method || 'N/A')} · Status: ${escapeHtml(booking.payment?.status || 'N/A')}</div>
+    <div class="muted">Payment method: ${escapeHtml(booking.payment?.method || 'N/A')}${booking.balancePayment?.status === 'COMPLETED' && booking.balancePayment.method ? ` + ${escapeHtml(booking.balancePayment.method)}` : ''} · Status: ${escapeHtml(booking.balancePayment?.status === 'COMPLETED' ? 'COMPLETED' : booking.payment?.status || 'N/A')}</div>
     <footer>Thank you for choosing FitBros Car Rental.</footer></main><script>window.onload=()=>window.print()</script></body></html>`);
   printWindow.document.close();
   return true;
