@@ -240,7 +240,7 @@ export default function UserDashboardPage() {
     // Defines step labels and maps if complete
     const steps = [
       { key: 'SUBMITTED', label: 'Request Submitted', isComplete: true },
-      { key: 'VERIFIED', label: 'KYC Verification', isComplete: status !== 'PENDING_ADMIN_APPROVAL' && status !== 'REJECTED' },
+      { key: 'VERIFIED', label: 'KYC Verification', isComplete: ['APPROVED_PENDING_PAYMENT', 'CONFIRMED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(status) },
       { key: 'PAID', label: 'Payment Unlock', isComplete: status === 'CONFIRMED' || status === 'ACTIVE' || status === 'COMPLETED' || status === 'CLOSED' },
       { key: 'ACTIVE', label: 'Active Trip', isComplete: status === 'ACTIVE' || status === 'COMPLETED' || status === 'CLOSED' },
       { key: 'CLOSED', label: 'Completed & Checked', isComplete: status === 'CLOSED' }
@@ -296,7 +296,7 @@ export default function UserDashboardPage() {
                 <span className="text-xs text-gray-400 font-semibold">Booking Ref: #{activeBooking.id.substring(18)}</span>
                 <span className={`text-[10px] uppercase font-extrabold px-3 py-1 rounded-full ${
                   activeBooking.status === 'PENDING_ADMIN_APPROVAL' ? 'bg-yellow-400/10 text-yellow-400 border border-yellow-400/20' :
-                  activeBooking.status === 'REJECTED' ? 'bg-red-500/10 text-red-500 border border-red-500/20' :
+                  activeBooking.status === 'REJECTED' || activeBooking.status === 'EXPIRED' ? 'bg-red-500/10 text-red-500 border border-red-500/20' :
                   'bg-green-500/10 text-green-500 border border-green-500/20'
                 }`}>
                   {activeBooking.status.replace(/_/g, ' ')}

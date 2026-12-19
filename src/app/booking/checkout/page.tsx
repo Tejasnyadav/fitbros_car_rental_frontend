@@ -83,11 +83,11 @@ function CheckoutPageContent() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
 
-  // STEP 3 KYC Upload Files (Stored as Base64 strings)
-  const [license, setLicense] = useState<string | null>(null);
-  const [aadhaar, setAadhaar] = useState<string | null>(null);
-  const [pan, setPan] = useState<string | null>(null);
-  const [selfie, setSelfie] = useState<string | null>(null);
+  // STEP 3 KYC Upload Files
+  const [license, setLicense] = useState<File | null>(null);
+  const [aadhaar, setAadhaar] = useState<File | null>(null);
+  const [pan, setPan] = useState<File | null>(null);
+  const [selfie, setSelfie] = useState<File | null>(null);
   
   const [submitting, setSubmitting] = useState(false);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
@@ -222,8 +222,7 @@ function CheckoutPageContent() {
     }
   };
 
-  // Convert File uploads to base64 string helper
-  const handleFileRead = async (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string | null) => void) => {
+  const handleFileRead = async (e: React.ChangeEvent<HTMLInputElement>, setter: (val: File | null) => void) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
@@ -232,34 +231,32 @@ function CheckoutPageContent() {
     const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name);
     if (!isPdf && !isImage) {
       setWarningMsg('Unsupported file. Please choose a PDF or photo.');
+      setter(null);
       input.value = '';
       return;
     }
 
     if (isPdf && file.size > MAX_KYC_FILE_SIZE_BYTES) {
       setWarningMsg('PDFs must be 2 MB or smaller. Images will be compressed automatically.');
+      setter(null);
       input.value = '';
       return;
     }
 
     try {
-      const uploadFile = isImage ? await compressKycImage(file) : file;
-      const reader = new FileReader();
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            resolve(reader.result);
-          } else {
-            reject(new Error('The selected file could not be read.'));
-          }
-        };
-        reader.onerror = () => reject(reader.error || new Error('The selected file could not be read.'));
-        reader.readAsDataURL(uploadFile);
-      });
-      setter(dataUrl);
+      const uploadFile = isImage
+        ? new File(
+            [await compressKycImage(file)],
+            `${file.name.replace(/\.[^.]+$/, '')}.jpg`,
+            { type: 'image/jpeg', lastModified: Date.now() }
+          )
+        : new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified });
+      setter(uploadFile);
+      setWarningMsg(null);
     } catch (readError) {
       console.error('KYC file preparation failed:', readError);
       setWarningMsg(readError instanceof Error ? readError.message : 'Unable to prepare this file. Please try another.');
+      setter(null);
       input.value = '';
     }
   };
@@ -330,21 +327,20 @@ function CheckoutPageContent() {
       return;
     }
 
-    const payload = {
-      carId,
-      fromDate: start.toISOString(),
-      toDate: end.toISOString(),
-      destination,
-      purpose,
-      members,
-      pickupLocation,
-      license,
-      aadhaar,
-      pan,
-      selfie,
-      signature: signatureData,
-      pdfUrl: '/lease_agreement.pdf'
-    };
+    const payload = new FormData();
+    payload.append('carId', carId || '');
+    payload.append('fromDate', start.toISOString());
+    payload.append('toDate', end.toISOString());
+    payload.append('destination', destination);
+    payload.append('purpose', purpose);
+    payload.append('members', String(members));
+    payload.append('pickupLocation', pickupLocation);
+    payload.append('license', license, license.name);
+    payload.append('aadhaar', aadhaar, aadhaar.name);
+    payload.append('pan', pan, pan.name);
+    payload.append('selfie', selfie, selfie.name);
+    payload.append('signature', signatureData || '');
+    payload.append('pdfUrl', '/lease_agreement.pdf');
 
     try {
       const availableCars = await carService.searchCars({

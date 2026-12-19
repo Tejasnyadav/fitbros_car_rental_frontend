@@ -28,6 +28,7 @@ export interface Car {
 export type BookingStatus =
   | 'PENDING_ADMIN_APPROVAL'
   | 'REJECTED'
+  | 'EXPIRED'
   | 'APPROVED_PENDING_PAYMENT'
   | 'CONFIRMED'
   | 'ACTIVE'
@@ -82,10 +83,14 @@ export interface BookingExtension {
 export interface Document {
   id: string;
   bookingId: string;
-  license: string; // URL / Base64
-  aadhaar: string; // URL / Base64
-  pan: string;     // URL / Base64
-  selfie: string;  // URL / Base64
+  license: string;
+  aadhaar: string;
+  pan: string;
+  selfie: string;
+  licenseContentType?: string | null;
+  aadhaarContentType?: string | null;
+  panContentType?: string | null;
+  selfieContentType?: string | null;
 }
 
 export interface Agreement {

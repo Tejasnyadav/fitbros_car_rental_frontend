@@ -71,8 +71,10 @@ export const carService = {
 
 // 3. Booking Services
 export const bookingService = {
-  create: async (data: any) => {
-    const res = await api.post<{ message: string; booking: Booking }>('/bookings', data);
+  create: async (data: FormData) => {
+    const res = await api.post<{ message: string; booking: Booking }>('/bookings', data, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
     return res.data;
   },
   getDetails: async (id: string) => {

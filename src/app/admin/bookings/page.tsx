@@ -83,6 +83,11 @@ export default function AdminBookingsPage() {
   const [exportingInvoices, setExportingInvoices] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
 
+  const openDocumentPreview = (url: string, title: string) => {
+    setPreviewUrl(url);
+    setPreviewTitle(title);
+  };
+
   const fetchBookings = async () => {
     setLoading(true);
     try {
@@ -393,6 +398,7 @@ export default function AdminBookingsPage() {
     switch (status) {
       case 'PENDING_ADMIN_APPROVAL': return 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20';
       case 'REJECTED': return 'bg-red-500/10 text-red-500 border-red-500/20';
+      case 'EXPIRED': return 'bg-neutral-800 text-gray-500 border-neutral-700';
       case 'APPROVED_PENDING_PAYMENT': return 'bg-blue-400/10 text-blue-400 border-blue-400/20';
       case 'CONFIRMED': return 'bg-green-500/10 text-green-500 border-green-500/20';
       case 'ACTIVE': return 'bg-orange-500/10 text-orange-500 border-orange-500/20';
@@ -401,7 +407,7 @@ export default function AdminBookingsPage() {
     }
   };
 
-  const isReadOnly = selectedBooking?.status === 'CLOSED' || selectedBooking?.status === 'REJECTED';
+  const isReadOnly = selectedBooking?.status === 'CLOSED' || selectedBooking?.status === 'REJECTED' || selectedBooking?.status === 'EXPIRED';
 
   if (authLoading) {
     return (
@@ -429,7 +435,7 @@ export default function AdminBookingsPage() {
         
         {/* Status Filters (Tabs) */}
         <div className="flex flex-wrap gap-2">
-          {['All', 'PENDING_ADMIN_APPROVAL', 'APPROVED_PENDING_PAYMENT', 'CONFIRMED', 'ACTIVE', 'COMPLETED', 'REJECTED', 'CLOSED'].map((st) => (
+          {['All', 'PENDING_ADMIN_APPROVAL', 'APPROVED_PENDING_PAYMENT', 'CONFIRMED', 'ACTIVE', 'COMPLETED', 'REJECTED', 'EXPIRED', 'CLOSED'].map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -698,8 +704,7 @@ export default function AdminBookingsPage() {
                       <button 
                         type="button"
                         onClick={() => {
-                          setPreviewUrl(selectedBooking.documents!.license);
-                          setPreviewTitle('Driving License');
+                          openDocumentPreview(selectedBooking.documents!.license, 'Driving License');
                         }}
                         className="mt-2 text-yellow-400 font-bold hover:text-yellow-300 flex items-center gap-1 cursor-pointer"
                       >
@@ -712,8 +717,7 @@ export default function AdminBookingsPage() {
                       <button 
                         type="button"
                         onClick={() => {
-                          setPreviewUrl(selectedBooking.documents!.aadhaar);
-                          setPreviewTitle('Aadhaar Card');
+                          openDocumentPreview(selectedBooking.documents!.aadhaar, 'Aadhaar Card');
                         }}
                         className="mt-2 text-yellow-400 font-bold hover:text-yellow-300 flex items-center gap-1 cursor-pointer"
                       >
@@ -726,8 +730,7 @@ export default function AdminBookingsPage() {
                       <button 
                         type="button"
                         onClick={() => {
-                          setPreviewUrl(selectedBooking.documents!.pan);
-                          setPreviewTitle('PAN Card');
+                          openDocumentPreview(selectedBooking.documents!.pan, 'PAN Card');
                         }}
                         className="mt-2 text-yellow-400 font-bold hover:text-yellow-300 flex items-center gap-1 cursor-pointer"
                       >
@@ -740,8 +743,7 @@ export default function AdminBookingsPage() {
                       <button 
                         type="button"
                         onClick={() => {
-                          setPreviewUrl(selectedBooking.documents!.selfie);
-                          setPreviewTitle('Verification Selfie');
+                          openDocumentPreview(selectedBooking.documents!.selfie, 'Verification Selfie');
                         }}
                         className="mt-2 text-yellow-400 font-bold hover:text-yellow-300 flex items-center gap-1 cursor-pointer"
                       >
@@ -1324,31 +1326,33 @@ export default function AdminBookingsPage() {
           <div className="relative w-full max-w-4xl max-h-[90vh] glass-panel rounded-2xl border border-white/10 p-6 flex flex-col gap-4 overflow-hidden">
             <div className="flex justify-between items-center border-b border-white/5 pb-3">
               <h3 className="font-luxury font-bold text-white text-base">{previewTitle}</h3>
-              <button 
-                type="button"
-                onClick={() => {
-                  setPreviewUrl(null);
-                  setPreviewTitle('');
-                }}
-                className="p-1 hover:bg-white/5 rounded-lg text-gray-400 hover:text-white transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-3">
+                <a
+                  href={`${previewUrl}${previewUrl.includes('?') ? '&' : '?'}download=1`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-yellow-400 hover:text-yellow-300"
+                >
+                  <Download className="w-4 h-4" /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewUrl(null);
+                    setPreviewTitle('');
+                  }}
+                  className="p-1 hover:bg-white/5 rounded-lg text-gray-400 hover:text-white transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 flex items-center justify-center overflow-auto min-h-0">
-              {previewUrl.startsWith('data:application/pdf') ? (
-                <iframe 
-                  src={previewUrl} 
-                  title={previewTitle}
-                  className="w-full h-[70vh] rounded-lg bg-white"
-                />
-              ) : (
-                <img 
-                  src={previewUrl} 
-                  alt={previewTitle} 
-                  className="max-w-full max-h-[70vh] object-contain rounded-lg"
-                />
-              )}
+              <iframe
+                src={previewUrl}
+                title={previewTitle}
+                className="w-full h-[70vh] rounded-lg bg-white"
+              />
             </div>
           </div>
         </div>

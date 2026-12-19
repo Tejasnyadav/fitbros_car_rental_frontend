@@ -415,7 +415,7 @@ export default function LandingPage({ initialCars }: LandingPageProps) {
                         </span>
                         <span className="text-white text-xs font-bold uppercase tracking-wider">Unavailable</span>
                         <span className="text-[10px] text-gray-400 mt-1 max-w-[180px] font-medium leading-normal">
-                          Already booked for selected dates
+                          {car.availabilityMessage || 'Already booked for selected dates'}
                         </span>
                       </div>
                     )}
@@ -466,7 +466,13 @@ export default function LandingPage({ initialCars }: LandingPageProps) {
                             : 'bg-white hover:bg-yellow-400 text-black hover:scale-[1.01]'
                           }`}
                       >
-                        {loading ? 'Checking Availability...' : isUnavailable ? 'Unavailable' : 'Book Vehicle'}
+                        {loading
+                          ? 'Checking Availability...'
+                          : isUnavailable
+                            ? 'Unavailable'
+                            : fromDate && toDate
+                              ? 'Book Vehicle'
+                              : 'Select Dates to Check'}
                       </button>
                     </div>
 
