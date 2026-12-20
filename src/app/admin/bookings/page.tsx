@@ -429,6 +429,13 @@ export default function AdminBookingsPage() {
   };
 
   const isReadOnly = selectedBooking?.status === 'CLOSED' || selectedBooking?.status === 'REJECTED' || selectedBooking?.status === 'EXPIRED';
+  const bookingPrice = selectedBooking
+    ? getBookingPricePreview(
+        selectedBooking,
+        selectedBooking.discountType || 'NONE',
+        selectedBooking.discountValue || 0
+      )
+    : null;
 
   if (authLoading) {
     return (
@@ -802,30 +809,50 @@ export default function AdminBookingsPage() {
               )}
 
               {/* Billing & Payment details */}
-              {selectedBooking.payment && (
-                <div className="flex flex-col gap-2 border-t border-white/5 pt-4">
+              <div className="flex flex-col gap-2 border-t border-white/5 pt-4">
                   <span className="text-[9px] uppercase tracking-widest text-gray-500 font-bold flex items-center gap-1">
                     <FileText className="w-3 h-3 text-yellow-400" /> Billing & Payment Details
                   </span>
                   <div className="p-4 bg-[#0A0A0A] border border-white/5 rounded-lg text-xs font-semibold text-gray-400 flex flex-col gap-2">
                     <div className="flex justify-between">
+                      <span className="text-gray-500 text-[10px]">Booking total</span>
+                      <span className="text-white text-[11px] font-bold">
+                        {bookingPrice ? `INR ${bookingPrice.discountedTotal.toFixed(2)}` : 'Unavailable'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="text-gray-500 text-[10px]">Payment Status</span>
                       <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
-                        selectedBooking.payment.status === 'COMPLETED'
+                        selectedBooking.payment?.status === 'COMPLETED'
                           ? 'bg-green-500/10 text-green-500 border border-green-500/20'
-                          : 'bg-yellow-400/10 text-yellow-400 border border-yellow-400/20'
+                          : selectedBooking.payment
+                            ? 'bg-yellow-400/10 text-yellow-400 border border-yellow-400/20'
+                            : 'bg-white/5 text-gray-400 border border-white/10'
                       }`}>
-                        {selectedBooking.payment.status}
+                        {selectedBooking.payment?.status || 'NOT RECORDED'}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-gray-500 text-[10px]">Method</span>
-                      <span className="text-white text-[10px]">{selectedBooking.payment.method || 'Unknown'}</span>
+                      <span className="text-white text-[10px]">{selectedBooking.payment?.method || 'Not recorded'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-500 text-[10px]">Initial payment</span>
-                      <span className="text-yellow-400 text-[11px] font-bold">INR {selectedBooking.payment.amount.toFixed(2)}</span>
+                      <span className="text-gray-500 text-[10px]">
+                        {selectedBooking.payment ? 'Initial payment' : 'Expected initial payment'}
+                      </span>
+                      <span className="text-yellow-400 text-[11px] font-bold">
+                        {selectedBooking.payment
+                          ? `INR ${selectedBooking.payment.amount.toFixed(2)}`
+                          : bookingPrice
+                            ? `INR ${(selectedBooking.advanceAmount ?? bookingPrice.discountedTotal).toFixed(2)}`
+                            : 'Unavailable'}
+                      </span>
                     </div>
+                    {!selectedBooking.payment && (
+                      <p className="text-[9px] text-gray-500">
+                        No payment has been recorded for this booking yet.
+                      </p>
+                    )}
                     {selectedBooking.balancePayment && (
                       <div className="flex flex-col gap-2 border-t border-white/5 pt-2">
                         <div className="flex justify-between">
@@ -889,8 +916,7 @@ export default function AdminBookingsPage() {
                       </div>
                     )}
                   </div>
-                </div>
-              )}
+              </div>
 
               {selectedBooking.status === 'PENDING_ADMIN_APPROVAL' && !selectedBooking.payment && (
                 <div className="flex flex-col gap-3 border-t border-white/5 pt-4">
