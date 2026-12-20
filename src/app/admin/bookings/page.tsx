@@ -260,6 +260,27 @@ export default function AdminBookingsPage() {
     }
   };
 
+  const handleReopenExpired = async () => {
+    if (!selectedBooking || processing) return;
+    if (!window.confirm('Reopen this future trip? It will be checked against other reservations and returned to the appropriate admin/payment stage.')) {
+      return;
+    }
+
+    setProcessing(true);
+    try {
+      const result = await bookingService.adminReopen(selectedBooking.id);
+      const refreshed = await bookingService.getDetails(selectedBooking.id);
+      setSelectedBooking(refreshed);
+      await fetchBookings();
+      alert(result.message);
+    } catch (err: unknown) {
+      const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
+      alert(message || 'Failed to reopen this booking.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const handleMarkPaymentReceived = async () => {
     if (!selectedBooking || processing) return;
     setProcessing(true);
@@ -1087,9 +1108,21 @@ export default function AdminBookingsPage() {
               {/* Admin actionable panel state updates */}
               <div className="flex flex-col gap-3 border-t border-white/5 pt-4 mt-2">
                 {isReadOnly ? (
-                  <span className="text-[10px] text-gray-500 font-medium text-center uppercase tracking-widest bg-white/5 py-3 rounded-lg border border-white/5">
-                    Archived (Read Only)
-                  </span>
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[10px] text-gray-500 font-medium text-center uppercase tracking-widest bg-white/5 py-3 rounded-lg border border-white/5">
+                      Archived (Read Only)
+                    </span>
+                    {selectedBooking.status === 'EXPIRED' && (
+                      <button
+                        type="button"
+                        onClick={handleReopenExpired}
+                        disabled={processing}
+                        className="w-full rounded-lg border border-yellow-400/30 bg-yellow-400/10 py-2.5 text-[10px] font-extrabold uppercase tracking-widest text-yellow-400 hover:bg-yellow-400/20 disabled:opacity-50"
+                      >
+                        {processing ? 'Reopening...' : 'Reopen for Admin Review'}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <>
                     {/* 1. KYC approval controls */}

@@ -129,6 +129,10 @@ export const bookingService = {
     const res = await api.post<{ message: string; booking: Booking }>(`/admin/bookings/${id}/approve`);
     return res.data;
   },
+  adminReopen: async (id: string) => {
+    const res = await api.post<{ message: string; booking: Booking }>(`/admin/bookings/${id}/reopen`);
+    return res.data;
+  },
   adminReject: async (id: string) => {
     const res = await api.post<{ message: string; booking: Booking }>(`/admin/bookings/${id}/reject`);
     return res.data;
