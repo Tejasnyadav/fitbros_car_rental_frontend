@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { isAxiosError } from 'axios';
 import { carService } from '../../../services/api';
 import { Car } from '../../../types';
 import { Car as CarIcon, Plus, Pencil, Trash2, X, Settings, Users, Fuel, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+
+const MAX_CAR_IMAGE_SIZE_BYTES = 8 * 1024 * 1024;
 
 export default function AdminFleetCrudPage() {
   const { admin, loading: authLoading } = useAuth();
@@ -25,6 +27,10 @@ export default function AdminFleetCrudPage() {
   const [displayOrder, setDisplayOrder] = useState('0');
   const [pricePerDay, setPricePerDay] = useState('');
   const [image, setImage] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+  const imagePreviewObjectUrl = useRef<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [status, setStatus] = useState<'AVAILABLE' | 'MAINTENANCE'>('AVAILABLE');
   
   const [formError, setFormError] = useState<string | null>(null);
@@ -44,11 +50,59 @@ export default function AdminFleetCrudPage() {
 
   useEffect(() => {
     if (!authLoading && admin) {
-      fetchCars();
+      void Promise.resolve().then(fetchCars);
     }
   }, [authLoading, admin]);
 
+  useEffect(() => () => {
+    if (imagePreviewObjectUrl.current) {
+      URL.revokeObjectURL(imagePreviewObjectUrl.current);
+    }
+  }, []);
+
+  const releaseImagePreview = () => {
+    if (imagePreviewObjectUrl.current) {
+      URL.revokeObjectURL(imagePreviewObjectUrl.current);
+      imagePreviewObjectUrl.current = null;
+    }
+  };
+
+  const closeModal = () => {
+    releaseImagePreview();
+    setImageFile(null);
+    setImagePreview('');
+    setIsModalOpen(false);
+  };
+
+  const handleImageFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    releaseImagePreview();
+    setImageFile(null);
+    setImagePreview(image);
+
+    if (!file) {
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      event.target.value = '';
+      setFormError('Choose a JPEG, PNG, or WebP vehicle photo.');
+      return;
+    }
+    if (file.size > MAX_CAR_IMAGE_SIZE_BYTES) {
+      event.target.value = '';
+      setFormError('Vehicle photos must be 8 MB or smaller.');
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    imagePreviewObjectUrl.current = previewUrl;
+    setImageFile(file);
+    setImagePreview(previewUrl);
+    setFormError(null);
+  };
+
   const openAddModal = () => {
+    releaseImagePreview();
     setEditingCar(null);
     setName('');
     setType('Sedan');
@@ -58,12 +112,15 @@ export default function AdminFleetCrudPage() {
     setDisplayOrder(String(cars.length + 1));
     setPricePerDay('');
     setImage('');
+    setImageFile(null);
+    setImagePreview('');
     setStatus('AVAILABLE');
     setFormError(null);
     setIsModalOpen(true);
   };
 
   const openEditModal = (car: Car) => {
+    releaseImagePreview();
     setEditingCar(car);
     setName(car.name);
     setType(car.type);
@@ -73,6 +130,8 @@ export default function AdminFleetCrudPage() {
     setDisplayOrder(String(car.displayOrder ?? 0));
     setPricePerDay(car.pricePerDay.toString());
     setImage(car.image);
+    setImageFile(null);
+    setImagePreview(car.image);
     setStatus(car.status);
     setFormError(null);
     setIsModalOpen(true);
@@ -92,8 +151,8 @@ export default function AdminFleetCrudPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !pricePerDay || !image || !Number.isInteger(Number(seatingCapacity)) || Number(seatingCapacity) < 1 || !Number.isInteger(Number(displayOrder)) || Number(displayOrder) < 0) {
-      setFormError('Enter a name, positive price, image URL, whole-number seat capacity, and valid display order.');
+    if (!name || !pricePerDay || (!image.trim() && !imageFile) || !Number.isInteger(Number(seatingCapacity)) || Number(seatingCapacity) < 1 || !Number.isInteger(Number(displayOrder)) || Number(displayOrder) < 0) {
+      setFormError('Enter a name, positive price, vehicle photo or image URL, whole-number seat capacity, and valid display order.');
       return;
     }
 
@@ -114,13 +173,13 @@ export default function AdminFleetCrudPage() {
 
     try {
       if (editingCar) {
-        await carService.adminUpdate(editingCar.id, payload);
+        await carService.adminUpdate(editingCar.id, payload, imageFile ?? undefined);
         alert('Vehicle details updated successfully.');
       } else {
-        await carService.adminCreate(payload);
+        await carService.adminCreate(payload, imageFile ?? undefined);
         alert('Vehicle added to active fleet.');
       }
-      setIsModalOpen(false);
+      closeModal();
       fetchCars();
     } catch (err: unknown) {
       const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -265,7 +324,7 @@ export default function AdminFleetCrudPage() {
                 {editingCar ? 'Modify Vehicle details' : 'Register New Fleet Vehicle'}
               </h3>
               <button 
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeModal}
                 className="p-1 rounded-full hover:bg-white/5 text-gray-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -389,14 +448,55 @@ export default function AdminFleetCrudPage() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Vehicle Image URL</label>
+                <label htmlFor="vehicle-photo" className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Original Vehicle Photo</label>
+                <input
+                  id="vehicle-photo"
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageFileChange}
+                  className="px-4 py-2.5 rounded-xl bg-[#0A0A0A] border border-white/5 text-xs text-white file:mr-3 file:rounded-lg file:border-0 file:bg-yellow-400 file:px-3 file:py-1.5 file:text-[10px] file:font-bold file:text-black"
+                />
+                <p className="text-[9px] text-gray-500">JPG, PNG, or WebP · Max 8 MB · Publicly shown on the website</p>
+                {imagePreview && (
+                  <div className="h-36 overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
+                    <img src={imagePreview} alt="Vehicle photo preview" className="h-full w-full object-cover" />
+                  </div>
+                )}
+                {imageFile && (
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-gray-400">
+                    <span className="truncate">{imageFile.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        releaseImagePreview();
+                        setImageFile(null);
+                        setImagePreview(image);
+                        if (photoInputRef.current) {
+                          photoInputRef.current.value = '';
+                        }
+                      }}
+                      className="shrink-0 font-bold text-yellow-400 hover:text-yellow-300"
+                    >
+                      Remove photo
+                    </button>
+                  </div>
+                )}
+                <label htmlFor="vehicle-image-url" className="mt-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">
+                  Or use a hosted image URL
+                </label>
                 <input 
+                  id="vehicle-image-url"
                   type="url"
                   value={image}
-                  onChange={(e) => setImage(e.target.value)}
+                  onChange={(e) => {
+                    setImage(e.target.value);
+                    if (!imageFile) {
+                      setImagePreview(e.target.value);
+                    }
+                  }}
                   className="px-4 py-2.5 rounded-xl bg-[#0A0A0A] border border-white/5 text-xs text-white focus:outline-none focus:border-yellow-400 font-semibold"
                   placeholder="https://images.unsplash.com/photo-..."
-                  required
                 />
               </div>
 
@@ -404,7 +504,7 @@ export default function AdminFleetCrudPage() {
               <div className="flex justify-end gap-3 mt-4 border-t border-white/5 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
                   className="px-4 py-2 bg-neutral-900 border border-white/5 rounded-xl text-gray-400 hover:text-white font-bold text-xs uppercase tracking-widest transition-colors cursor-pointer"
                 >
                   Cancel
