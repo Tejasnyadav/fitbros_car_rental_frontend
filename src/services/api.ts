@@ -44,6 +44,19 @@ export const authService = {
 };
 
 // 2. Car Fleet Services
+const toCarFormData = (data: object, imageFile?: File) => {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined && value !== null) {
+      formData.append(key, String(value));
+    }
+  }
+  if (imageFile) {
+    formData.append('image', imageFile);
+  }
+  return formData;
+};
+
 export const carService = {
   // Public user search with overlapping date check
   searchCars: async (params: { fromDate?: string; toDate?: string; type?: string; transmission?: string }) => {
@@ -51,16 +64,24 @@ export const carService = {
     return res.data.cars;
   },
   // Admin Fleet CRUD
-  adminCreate: async (data: Omit<Car, 'id'>) => {
-    const res = await api.post<{ message: string; car: Car }>('/admin/cars', data);
+  adminCreate: async (data: Omit<Car, 'id'>, imageFile?: File) => {
+    const res = await api.post<{ message: string; car: Car }>(
+      '/admin/cars',
+      toCarFormData(data, imageFile),
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
     return res.data;
   },
   adminList: async () => {
     const res = await api.get<{ cars: Car[] }>('/admin/cars');
     return res.data.cars;
   },
-  adminUpdate: async (id: string, data: Partial<Car>) => {
-    const res = await api.put<{ message: string; car: Car }>(`/admin/cars/${id}`, data);
+  adminUpdate: async (id: string, data: Partial<Car>, imageFile?: File) => {
+    const res = await api.put<{ message: string; car: Car }>(
+      `/admin/cars/${id}`,
+      toCarFormData(data, imageFile),
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
     return res.data;
   },
   adminDelete: async (id: string) => {
