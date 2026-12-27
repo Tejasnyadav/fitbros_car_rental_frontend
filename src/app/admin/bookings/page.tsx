@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { isAxiosError } from 'axios';
 import { bookingService } from '../../../services/api';
 import { Booking, PaymentMethod } from '../../../types';
@@ -52,13 +52,56 @@ const getBookingPricePreview = (
   };
 };
 
+const getBookingAmountDue = (booking: Booking) => {
+  const total = getBookingPricePreview(
+    booking,
+    booking.discountType || 'NONE',
+    booking.discountValue || 0
+  )?.discountedTotal ?? 0;
+  const initialDue = booking.status === 'APPROVED_PENDING_PAYMENT'
+    ? booking.payment?.status === 'COMPLETED'
+      ? 0
+      : booking.payment?.amount ?? booking.advanceAmount ?? total
+    : booking.payment?.status === 'PENDING'
+      ? booking.payment.amount
+      : 0;
+  const balanceDue = booking.balancePayment && booking.balancePayment.status !== 'COMPLETED'
+    ? booking.balancePayment.amount
+    : 0;
+  const extensionDue = (booking.extensions || [])
+    .filter((extension) => extension.paymentStatus === 'DUE')
+    .reduce((amount, extension) => amount + extension.totalAmount, 0);
+
+  return roundCurrency(initialDue + balanceDue + extensionDue);
+};
+
+const getBookingAmountCollected = (booking: Booking) => {
+  const initialPayment = booking.payment?.status === 'COMPLETED' ? booking.payment.amount : 0;
+  const balancePayment = booking.balancePayment?.status === 'COMPLETED'
+    ? booking.balancePayment.amount
+    : 0;
+  const extensionPayments = (booking.extensions || [])
+    .filter((extension) => extension.paymentStatus === 'PAID')
+    .reduce((amount, extension) => amount + extension.totalAmount, 0);
+
+  return roundCurrency(initialPayment + balancePayment + extensionPayments);
+};
+
+const formatCurrency = (amount: number) => new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0
+}).format(amount);
+
 export default function AdminBookingsPage() {
   const { admin, loading: authLoading } = useAuth();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [loadingBookingId, setLoadingBookingId] = useState<string | null>(null);
   const bookingDetailsRequest = useRef(0);
+  const bookingListRequest = useRef(0);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Filters state
   const [dateFilter, setDateFilter] = useState<'All' | 'Today' | 'This Week' | 'This Month' | 'Custom'>('All');
@@ -88,28 +131,81 @@ export default function AdminBookingsPage() {
     setPreviewTitle(title);
   };
 
-  const fetchBookings = async () => {
-    setLoading(true);
+  const fetchBookings = useCallback(async () => {
+    const requestId = ++bookingListRequest.current;
+    if (dateFilter === 'Custom' && (!startDate || !endDate || startDate > endDate)) {
+      await Promise.resolve();
+      if (requestId === bookingListRequest.current) {
+        setBookings([]);
+        setLoading(false);
+      }
+      return;
+    }
+
     try {
       const params = {
         ...(dateFilter !== 'All' && { dateFilter }),
-        ...(statusFilter !== 'All' && { status: statusFilter }),
         ...(dateFilter === 'Custom' && startDate && endDate && { startDate, endDate })
       };
       const list = await bookingService.adminList(params);
-      setBookings(list);
+      if (requestId === bookingListRequest.current) {
+        setBookings(list);
+      }
     } catch (err) {
-      console.error('Failed to load bookings list', err);
+      if (requestId === bookingListRequest.current) {
+        console.error('Failed to load bookings list', err);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === bookingListRequest.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [dateFilter, startDate, endDate]);
 
   useEffect(() => {
     if (!authLoading && admin) {
-      fetchBookings();
+      void Promise.resolve().then(fetchBookings);
     }
-  }, [dateFilter, statusFilter, startDate, endDate, authLoading, admin]);
+  }, [fetchBookings, authLoading, admin]);
+
+  const paymentDueBookings = bookings.filter((booking) => getBookingAmountDue(booking) > 0);
+  const activeBookingCount = bookings.filter((booking) => booking.status === 'ACTIVE').length;
+  const pendingApprovalCount = bookings.filter(
+    (booking) => booking.status === 'PENDING_ADMIN_APPROVAL'
+  ).length;
+  const awaitingPaymentCount = bookings.filter(
+    (booking) => booking.status === 'APPROVED_PENDING_PAYMENT'
+  ).length;
+  const paymentsDue = roundCurrency(
+    paymentDueBookings.reduce((amount, booking) => amount + getBookingAmountDue(booking), 0)
+  );
+  const paymentsCollected = roundCurrency(
+    bookings.reduce((amount, booking) => amount + getBookingAmountCollected(booking), 0)
+  );
+  const visibleBookings = bookings.filter((booking) => {
+    const matchesStatus = statusFilter === 'All'
+      || (statusFilter === 'PAYMENT_DUE'
+        ? getBookingAmountDue(booking) > 0
+        : booking.status === statusFilter);
+    if (!matchesStatus) {
+      return false;
+    }
+
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) {
+      return true;
+    }
+
+    return [
+      booking.id,
+      booking.user?.name,
+      booking.user?.email,
+      booking.user?.phone,
+      booking.car?.name,
+      booking.destination,
+      booking.status
+    ].some((value) => value?.toLowerCase().includes(query));
+  });
 
   const handleRowClick = async (booking: Booking) => {
     const requestId = ++bookingDetailsRequest.current;
@@ -482,7 +578,10 @@ export default function AdminBookingsPage() {
         <div className="flex items-center gap-3">
           <select
             value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value as typeof dateFilter)}
+            onChange={(e) => {
+              setLoading(true);
+              setDateFilter(e.target.value as typeof dateFilter);
+            }}
             className="px-3 py-1.5 rounded-lg bg-[#171717] border border-white/5 text-xs text-white focus:outline-none focus:border-yellow-400 font-semibold cursor-pointer"
           >
             <option value="All">All Dates</option>
@@ -497,14 +596,20 @@ export default function AdminBookingsPage() {
               <input 
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setStartDate(e.target.value);
+                }}
                 className="px-2 py-1 bg-[#171717] border border-white/5 rounded text-xs text-white" 
               />
               <span className="text-[10px] text-gray-500">to</span>
               <input 
                 type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setEndDate(e.target.value);
+                }}
                 className="px-2 py-1 bg-[#171717] border border-white/5 rounded text-xs text-white" 
               />
             </div>
@@ -512,6 +617,81 @@ export default function AdminBookingsPage() {
         </div>
 
       </div>
+
+      <section aria-label="Booking overview" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-white">Booking overview</h3>
+            <p className="mt-1 text-[10px] text-gray-500">
+              Counts and payment totals use the selected pickup-date period.
+            </p>
+          </div>
+          {dateFilter === 'Custom' && startDate && endDate && startDate > endDate && (
+            <p className="text-[10px] font-semibold text-red-400" role="alert">
+              The start date must be on or before the end date.
+            </p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ACTIVE')}
+            className={`rounded-xl border p-4 text-left transition-colors ${
+              statusFilter === 'ACTIVE'
+                ? 'border-orange-400/40 bg-orange-400/10'
+                : 'border-white/5 bg-[#171717]/50 hover:border-orange-400/30'
+            }`}
+          >
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">Active bookings</span>
+            <span className="mt-2 block text-2xl font-extrabold text-orange-300">{activeBookingCount}</span>
+            <span className="mt-1 block text-[9px] text-gray-500">View active trips</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('PENDING_ADMIN_APPROVAL')}
+            className={`rounded-xl border p-4 text-left transition-colors ${
+              statusFilter === 'PENDING_ADMIN_APPROVAL'
+                ? 'border-yellow-400/40 bg-yellow-400/10'
+                : 'border-white/5 bg-[#171717]/50 hover:border-yellow-400/30'
+            }`}
+          >
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">Pending approval</span>
+            <span className="mt-2 block text-2xl font-extrabold text-yellow-300">{pendingApprovalCount}</span>
+            <span className="mt-1 block text-[9px] text-gray-500">Needs admin review</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('APPROVED_PENDING_PAYMENT')}
+            className={`rounded-xl border p-4 text-left transition-colors ${
+              statusFilter === 'APPROVED_PENDING_PAYMENT'
+                ? 'border-blue-400/40 bg-blue-400/10'
+                : 'border-white/5 bg-[#171717]/50 hover:border-blue-400/30'
+            }`}
+          >
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">Awaiting payment</span>
+            <span className="mt-2 block text-2xl font-extrabold text-blue-300">{awaitingPaymentCount}</span>
+            <span className="mt-1 block text-[9px] text-gray-500">Approved bookings</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('PAYMENT_DUE')}
+            className={`rounded-xl border p-4 text-left transition-colors ${
+              statusFilter === 'PAYMENT_DUE'
+                ? 'border-red-400/40 bg-red-400/10'
+                : 'border-white/5 bg-[#171717]/50 hover:border-red-400/30'
+            }`}
+          >
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">Payments due</span>
+            <span className="mt-2 block text-xl font-extrabold text-red-300">{formatCurrency(paymentsDue)}</span>
+            <span className="mt-1 block text-[9px] text-gray-500">{paymentDueBookings.length} booking(s) with balance</span>
+          </button>
+          <div className="rounded-xl border border-white/5 bg-[#171717]/50 p-4">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">Payments collected</span>
+            <span className="mt-2 block text-xl font-extrabold text-green-300">{formatCurrency(paymentsCollected)}</span>
+            <span className="mt-1 block text-[9px] text-gray-500">Recorded payments</span>
+          </div>
+        </div>
+      </section>
 
       <div className="glass-panel rounded-2xl p-4 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -541,6 +721,20 @@ export default function AdminBookingsPage() {
         
         {/* Bookings Table Column */}
         <div className="lg:col-span-2 flex flex-col gap-6">
+          <div className="relative">
+            <label htmlFor="booking-search" className="sr-only">Search bookings</label>
+            <input
+              id="booking-search"
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search customer, email, car, destination, booking ID..."
+              className="w-full rounded-xl border border-white/10 bg-[#171717]/70 px-4 py-3 text-xs text-white placeholder:text-gray-500 focus:border-yellow-400 focus:outline-none"
+            />
+            <p className="mt-1 px-1 text-[9px] text-gray-500">
+              Showing {visibleBookings.length} of {bookings.length} bookings
+            </p>
+          </div>
           
           {/* Mobile view cards */}
           <div className="lg:hidden flex flex-col gap-4">
@@ -548,12 +742,12 @@ export default function AdminBookingsPage() {
               <div className="glass-panel rounded-2xl p-8 text-center text-xs text-gray-500 border border-white/5">
                 Loading bookings catalog...
               </div>
-            ) : bookings.length === 0 ? (
+            ) : visibleBookings.length === 0 ? (
               <div className="glass-panel rounded-2xl p-8 text-center text-xs text-gray-500 border border-white/5">
                 No booking requests matched criteria.
               </div>
             ) : (
-              bookings.map((b) => (
+              visibleBookings.map((b) => (
                 <div
                   key={b.id}
                   onClick={() => handleRowClick(b)}
@@ -620,12 +814,12 @@ export default function AdminBookingsPage() {
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-gray-500">Loading bookings catalog...</td>
                     </tr>
-                  ) : bookings.length === 0 ? (
+                  ) : visibleBookings.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-gray-500">No booking request matched criteria.</td>
                     </tr>
                   ) : (
-                    bookings.map((b) => (
+                    visibleBookings.map((b) => (
                       <tr 
                         key={b.id} 
                         onClick={() => handleRowClick(b)}
