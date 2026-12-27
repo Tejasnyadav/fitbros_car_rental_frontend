@@ -7,12 +7,16 @@ const isCar = (value: unknown): value is Car => {
   }
 
   const car = value as Record<string, unknown>;
+  const optionalImages = ['leftImage', 'rightImage', 'rearImage', 'interiorImage'];
   return typeof car.id === 'string'
     && typeof car.name === 'string'
     && typeof car.type === 'string'
     && typeof car.transmission === 'string'
     && typeof car.pricePerDay === 'number'
     && typeof car.image === 'string'
+    && optionalImages.every((field) =>
+      car[field] === undefined || car[field] === null || typeof car[field] === 'string'
+    )
     && car.status === 'AVAILABLE';
 };
 

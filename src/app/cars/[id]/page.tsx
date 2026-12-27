@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import CarImageGallery from '../../../components/CarImageGallery';
 import { getPublicCar } from '../../../utils/public-cars';
 
 export const dynamic = 'force-dynamic';
@@ -57,15 +57,7 @@ export default async function CarPage({ params }: CarPageProps) {
         Browse the FitBros fleet
       </Link>
       <div className="mt-6 grid gap-8 md:grid-cols-2 md:items-center">
-        <Image
-          src={car.image}
-          alt={`${car.name} available for rent in Bengaluru`}
-          width={1200}
-          height={900}
-          unoptimized
-          fetchPriority="high"
-          className="aspect-[4/3] h-auto w-full rounded-2xl border border-white/10 bg-neutral-900 object-cover"
-        />
+        <CarImageGallery car={car} />
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-yellow-400">
             {car.type} rental in Bengaluru
