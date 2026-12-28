@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { carService } from '../services/api';
 import { Car } from '../types';
+import CarImageGallery from './CarImageGallery';
 import { useAuth } from '../context/AuthContext';
 import { combineLocalDateTime, useLocalDateInputValue } from '../utils/date';
 import { Calendar, Search, SlidersHorizontal, Users, Fuel, Settings, Check, HelpCircle, AlertTriangle } from 'lucide-react';
@@ -366,17 +367,7 @@ export default function LandingPage({ initialCars }: LandingPageProps) {
 
                   {/* Car Image container */}
                   <div className="h-48 sm:h-56 w-full relative overflow-hidden bg-neutral-900 flex items-center justify-center">
-                    <Image
-                      src={car.image}
-                      alt={car.name}
-                      fill
-                      sizes="(max-width: 768px) 100vw, 50vw"
-                      unoptimized
-                      loading={index < 2 ? 'eager' : 'lazy'}
-                      fetchPriority={index < 2 ? 'high' : 'auto'}
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-[600ms]"
-                    />
+                    <CarImageGallery car={car} compact priority={index < 2} />
 
                     {/* Floating tags */}
                     <div className="absolute top-4 left-4 flex flex-col gap-2">
@@ -384,29 +375,6 @@ export default function LandingPage({ initialCars }: LandingPageProps) {
                         {car.type}
                       </span>
                     </div>
-
-                    <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-12 sm:mt-16">
-                      <h2 className="font-luxury font-bold text-xl text-white tracking-wide">
-                        Car rental in Bengaluru with FitBros
-                      </h2>
-                      <p className="max-w-3xl text-sm text-gray-400 leading-relaxed mt-3">
-                        Find a car for your next trip in Bangalore. Browse the FitBros fleet by vehicle type,
-                        compare per-day prices and features, and check your rental dates online. Our team is
-                        based in Teachers Colony, Bengaluru, and can help with questions about bookings and
-                        available vehicles.
-                      </p>
-                      <p className="max-w-3xl text-sm text-gray-400 leading-relaxed mt-3">
-                        Choose from hatchbacks, sedans, SUVs and luxury cars, with manual and automatic
-                        transmission options. Select your pickup and return dates to check availability and
-                        continue to the secure booking process.
-                      </p>
-                      <Link
-                        href="/contact"
-                        className="inline-flex mt-4 text-sm font-bold text-yellow-400 hover:text-yellow-300"
-                      >
-                        Contact FitBros Car Rental
-                      </Link>
-                    </section>
 
                     {isUnavailable && (
                       <div className="absolute inset-0 bg-[#0A0A0A]/90 backdrop-blur-[3px] flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-300">
@@ -482,6 +450,28 @@ export default function LandingPage({ initialCars }: LandingPageProps) {
             })}
           </div>
         )}
+        <section className="mt-12 sm:mt-16">
+          <h2 className="font-luxury font-bold text-xl text-white tracking-wide">
+            Car rental in Bengaluru with FitBros
+          </h2>
+          <p className="max-w-3xl text-sm text-gray-400 leading-relaxed mt-3">
+            Find a car for your next trip in Bangalore. Browse the FitBros fleet by vehicle type,
+            compare per-day prices and features, and check your rental dates online. Our team is
+            based in Teachers Colony, Bengaluru, and can help with questions about bookings and
+            available vehicles.
+          </p>
+          <p className="max-w-3xl text-sm text-gray-400 leading-relaxed mt-3">
+            Choose from hatchbacks, sedans, SUVs and luxury cars, with manual and automatic
+            transmission options. Select your pickup and return dates to check availability and
+            continue to the secure booking process.
+          </p>
+          <Link
+            href="/contact"
+            className="inline-flex mt-4 text-sm font-bold text-yellow-400 hover:text-yellow-300"
+          >
+            Contact FitBros Car Rental
+          </Link>
+        </section>
       </div>
 
       {/* Warning Popup Modal */}
