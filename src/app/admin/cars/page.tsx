@@ -1,26 +1,24 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import { isAxiosError } from 'axios';
 import { carService } from '../../../services/api';
-import { AdditionalCarPhotos, Car, CarPhotoView } from '../../../types';
+import { Car } from '../../../types';
 import { Car as CarIcon, Plus, Pencil, Trash2, X, Settings, Users, Fuel, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 
 const MAX_CAR_IMAGE_SIZE_BYTES = 8 * 1024 * 1024;
-const ADDITIONAL_PHOTO_SLOTS = [
-  { view: 'left', field: 'leftImage', label: 'Left side' },
-  { view: 'right', field: 'rightImage', label: 'Right side' },
-  { view: 'rear', field: 'rearImage', label: 'Rear' },
-  { view: 'interior', field: 'interiorImage', label: 'Interior' }
-] as const satisfies Array<{ view: CarPhotoView; field: keyof Pick<Car, 'leftImage' | 'rightImage' | 'rearImage' | 'interiorImage'>; label: string }>;
+const MAX_GALLERY_PHOTOS_PER_SAVE = 5;
 
-const getAdditionalPhotoPreviews = (car?: Car): Partial<Record<CarPhotoView, string>> => ({
-  left: car?.leftImage ?? '',
-  right: car?.rightImage ?? '',
-  rear: car?.rearImage ?? '',
-  interior: car?.interiorImage ?? ''
-});
+type GalleryPhotoDraft = { url: string; file?: File };
+
+const getCarPhotos = (car?: Car) => car?.photos ?? [
+  car?.leftImage,
+  car?.rightImage,
+  car?.rearImage,
+  car?.interiorImage
+].filter((photo): photo is string => Boolean(photo));
 
 export default function AdminFleetCrudPage() {
   const { admin, loading: authLoading } = useAuth();
@@ -44,11 +42,9 @@ export default function AdminFleetCrudPage() {
   const [imagePreview, setImagePreview] = useState('');
   const imagePreviewObjectUrl = useRef<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [additionalPhotoFiles, setAdditionalPhotoFiles] = useState<AdditionalCarPhotos>({});
-  const [additionalPhotoPreviews, setAdditionalPhotoPreviews] = useState<
-    Partial<Record<CarPhotoView, string>>
-  >({});
-  const additionalPhotoPreviewObjectUrls = useRef<Partial<Record<CarPhotoView, string>>>({});
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhotoDraft[]>([]);
+  const [removedPhotos, setRemovedPhotos] = useState<string[]>([]);
+  const galleryPhotoObjectUrls = useRef<string[]>([]);
   const [status, setStatus] = useState<'AVAILABLE' | 'MAINTENANCE'>('AVAILABLE');
   
   const [formError, setFormError] = useState<string | null>(null);
@@ -76,11 +72,7 @@ export default function AdminFleetCrudPage() {
     if (imagePreviewObjectUrl.current) {
       URL.revokeObjectURL(imagePreviewObjectUrl.current);
     }
-    Object.values(additionalPhotoPreviewObjectUrls.current).forEach((url) => {
-      if (url) {
-        URL.revokeObjectURL(url);
-      }
-    });
+    galleryPhotoObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
   const releaseImagePreview = () => {
@@ -90,23 +82,16 @@ export default function AdminFleetCrudPage() {
     }
   };
 
-  const releaseAdditionalPhotoPreview = (view: CarPhotoView) => {
-    const previewUrl = additionalPhotoPreviewObjectUrls.current[view];
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      delete additionalPhotoPreviewObjectUrls.current[view];
-    }
-  };
-
-  const resetAdditionalPhotos = (car?: Car) => {
-    ADDITIONAL_PHOTO_SLOTS.forEach(({ view }) => releaseAdditionalPhotoPreview(view));
-    setAdditionalPhotoFiles({});
-    setAdditionalPhotoPreviews(getAdditionalPhotoPreviews(car));
+  const resetGalleryPhotos = (car?: Car) => {
+    galleryPhotoObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    galleryPhotoObjectUrls.current = [];
+    setGalleryPhotos(getCarPhotos(car).map((url) => ({ url })));
+    setRemovedPhotos([]);
   };
 
   const closeModal = () => {
     releaseImagePreview();
-    resetAdditionalPhotos();
+    resetGalleryPhotos();
     setImageFile(null);
     setImagePreview('');
     setIsModalOpen(false);
@@ -139,43 +124,49 @@ export default function AdminFleetCrudPage() {
     setFormError(null);
   };
 
-  const handleAdditionalPhotoChange = (
-    view: CarPhotoView,
-    field: typeof ADDITIONAL_PHOTO_SLOTS[number]['field'],
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0] ?? null;
-    releaseAdditionalPhotoPreview(view);
-    setAdditionalPhotoFiles((current) => ({ ...current, [view]: undefined }));
-    setAdditionalPhotoPreviews((current) => ({
-      ...current,
-      [view]: editingCar?.[field] ?? ''
-    }));
+  const handleGalleryPhotosChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length === 0) {
+      return;
+    }
 
-    if (!file) {
+    const pendingCount = galleryPhotos.filter((photo) => photo.file).length;
+    if (pendingCount + files.length > MAX_GALLERY_PHOTOS_PER_SAVE) {
+      setFormError(`Add up to ${MAX_GALLERY_PHOTOS_PER_SAVE} new photos per save. Save first to add another batch.`);
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      event.target.value = '';
-      setFormError('Choose a JPEG, PNG, or WebP vehicle photo.');
+    if (files.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      setFormError('Choose JPEG, PNG, or WebP vehicle photos.');
       return;
     }
-    if (file.size > MAX_CAR_IMAGE_SIZE_BYTES) {
-      event.target.value = '';
+    if (files.some((file) => file.size > MAX_CAR_IMAGE_SIZE_BYTES)) {
       setFormError('Each vehicle photo must be 8 MB or smaller.');
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    additionalPhotoPreviewObjectUrls.current[view] = previewUrl;
-    setAdditionalPhotoFiles((current) => ({ ...current, [view]: file }));
-    setAdditionalPhotoPreviews((current) => ({ ...current, [view]: previewUrl }));
+    const previews = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      galleryPhotoObjectUrls.current.push(url);
+      return { url, file };
+    });
+    setGalleryPhotos((current) => [...current, ...previews]);
     setFormError(null);
+  };
+
+  const handleRemoveGalleryPhoto = (photo: GalleryPhotoDraft) => {
+    if (photo.file) {
+      URL.revokeObjectURL(photo.url);
+      galleryPhotoObjectUrls.current = galleryPhotoObjectUrls.current.filter((url) => url !== photo.url);
+    } else {
+      setRemovedPhotos((current) => [...current, photo.url]);
+    }
+    setGalleryPhotos((current) => current.filter((item) => item !== photo));
   };
 
   const openAddModal = () => {
     releaseImagePreview();
-    resetAdditionalPhotos();
+    resetGalleryPhotos();
     setEditingCar(null);
     setName('');
     setType('Sedan');
@@ -194,7 +185,7 @@ export default function AdminFleetCrudPage() {
 
   const openEditModal = (car: Car) => {
     releaseImagePreview();
-    resetAdditionalPhotos(car);
+    resetGalleryPhotos(car);
     setEditingCar(car);
     setName(car.name);
     setType(car.type);
@@ -244,6 +235,7 @@ export default function AdminFleetCrudPage() {
       image,
       status
     };
+    const newPhotos = galleryPhotos.flatMap((photo) => photo.file ? [photo.file] : []);
 
     try {
       if (editingCar) {
@@ -251,11 +243,12 @@ export default function AdminFleetCrudPage() {
           editingCar.id,
           payload,
           imageFile ?? undefined,
-          additionalPhotoFiles
+          newPhotos,
+          removedPhotos
         );
         alert('Vehicle details updated successfully.');
       } else {
-        await carService.adminCreate(payload, imageFile ?? undefined, additionalPhotoFiles);
+        await carService.adminCreate(payload, imageFile ?? undefined, newPhotos);
         alert('Vehicle added to active fleet.');
       }
       closeModal();
@@ -582,43 +575,50 @@ export default function AdminFleetCrudPage() {
               <section className="flex flex-col gap-3 rounded-xl border border-white/5 bg-[#0A0A0A]/60 p-4">
                 <div>
                   <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-300">
-                    Additional viewing angles
+                    Vehicle photo gallery
                   </h4>
-                  <p className="mt-1 text-[9px] text-gray-500">
-                    Optional photos for the left, right, rear, and interior. Existing photos stay until replaced.
+                    <p className="mt-1 text-[9px] text-gray-500">
+                      No total gallery limit. Add up to {MAX_GALLERY_PHOTOS_PER_SAVE} photos per save; each can be up to 8 MB.
                   </p>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {ADDITIONAL_PHOTO_SLOTS.map(({ view, field, label }) => (
-                    <div key={view} className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor={`vehicle-photo-${view}`}
-                        className="text-[9px] font-bold uppercase tracking-wider text-gray-400"
-                      >
-                        {label}
-                      </label>
-                      <input
-                        id={`vehicle-photo-${view}`}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={(event) => handleAdditionalPhotoChange(view, field, event)}
-                        className="w-full rounded-lg border border-white/5 bg-[#0A0A0A] px-3 py-2 text-[10px] text-white file:mr-2 file:rounded-md file:border-0 file:bg-yellow-400 file:px-2 file:py-1 file:text-[9px] file:font-bold file:text-black"
-                      />
-                      {additionalPhotoPreviews[view] && (
-                        <img
-                          src={additionalPhotoPreviews[view]}
-                          alt={`${label} photo preview`}
-                          className="mt-1 h-24 w-full rounded-lg border border-white/10 bg-neutral-900 object-cover"
+                <label htmlFor="vehicle-gallery-photos" className="sr-only">Add vehicle photos</label>
+                <input
+                  id="vehicle-gallery-photos"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={handleGalleryPhotosChange}
+                  className="w-full rounded-lg border border-white/5 bg-[#0A0A0A] px-3 py-2 text-[10px] text-white file:mr-2 file:rounded-md file:border-0 file:bg-yellow-400 file:px-2 file:py-1 file:text-[9px] file:font-bold file:text-black"
+                />
+                {galleryPhotos.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {galleryPhotos.map((photo, index) => (
+                      <div key={`${photo.url}-${index}`} className="relative overflow-hidden rounded-lg border border-white/10">
+                        <Image
+                          src={photo.url}
+                          alt={`Vehicle gallery photo ${index + 1}`}
+                          width={240}
+                          height={96}
+                          unoptimized
+                          className="h-24 w-full bg-neutral-900 object-cover"
                         />
-                      )}
-                      {additionalPhotoFiles[view] && (
-                        <span className="truncate text-[9px] text-gray-500">
-                          Selected: {additionalPhotoFiles[view]?.name}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveGalleryPhoto(photo)}
+                          aria-label={`Remove vehicle photo ${index + 1}`}
+                          className="absolute right-1 top-1 rounded-full bg-black/80 p-1 text-white hover:bg-red-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                        {photo.file && (
+                          <p className="truncate px-2 py-1 text-[9px] text-gray-400">{photo.file.name}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-gray-500">No additional photos yet.</p>
+                )}
               </section>
 
               {/* Modal footer */}

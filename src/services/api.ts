@@ -1,5 +1,14 @@
 import axios from 'axios';
-import { User, Car, Booking, Notification, DashboardStats, PaymentMethod, AdditionalCarPhotos } from '../types';
+import {
+  User,
+  Car,
+  Booking,
+  Notification,
+  DashboardStats,
+  PaymentMethod,
+  CarReview,
+  PublicCarReviews
+} from '../types';
 
 const API_BASE_URL = '/api';
 
@@ -44,7 +53,12 @@ export const authService = {
 };
 
 // 2. Car Fleet Services
-const toCarFormData = (data: object, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
+const toCarFormData = (
+  data: object,
+  imageFile?: File,
+  photos: File[] = [],
+  removedPhotos: string[] = []
+) => {
   const formData = new FormData();
   for (const [key, value] of Object.entries(data)) {
     if (value !== undefined && value !== null) {
@@ -54,10 +68,9 @@ const toCarFormData = (data: object, imageFile?: File, additionalPhotos?: Additi
   if (imageFile) {
     formData.append('image', imageFile);
   }
-  for (const [view, file] of Object.entries(additionalPhotos ?? {})) {
-    if (file) {
-      formData.append(`${view}Image`, file);
-    }
+  photos.forEach((file) => formData.append('photos', file));
+  if (removedPhotos.length > 0) {
+    formData.append('removedPhotos', JSON.stringify(removedPhotos));
   }
   return formData;
 };
@@ -69,10 +82,10 @@ export const carService = {
     return res.data.cars;
   },
   // Admin Fleet CRUD
-  adminCreate: async (data: Omit<Car, 'id'>, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
+  adminCreate: async (data: Omit<Car, 'id'>, imageFile?: File, photos?: File[]) => {
     const res = await api.post<{ message: string; car: Car }>(
       '/admin/cars',
-      toCarFormData(data, imageFile, additionalPhotos),
+      toCarFormData(data, imageFile, photos),
       { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return res.data;
@@ -81,10 +94,16 @@ export const carService = {
     const res = await api.get<{ cars: Car[] }>('/admin/cars');
     return res.data.cars;
   },
-  adminUpdate: async (id: string, data: Partial<Car>, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
+  adminUpdate: async (
+    id: string,
+    data: Partial<Car>,
+    imageFile?: File,
+    photos?: File[],
+    removedPhotos?: string[]
+  ) => {
     const res = await api.put<{ message: string; car: Car }>(
       `/admin/cars/${id}`,
-      toCarFormData(data, imageFile, additionalPhotos),
+      toCarFormData(data, imageFile, photos, removedPhotos),
       { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return res.data;
@@ -114,6 +133,10 @@ export const bookingService = {
   getHistory: async () => {
     const res = await api.get<{ bookings: Booking[] }>('/bookings/history');
     return res.data.bookings;
+  },
+  submitReview: async (id: string, data: { rating: number; comment: string }) => {
+    const res = await api.post<{ message: string; review: CarReview }>(`/bookings/${id}/review`, data);
+    return res.data;
   },
   pay: async (id: string, data: { method: 'UPI' | 'Card' | 'Cash'; amount: number }) => {
     const res = await api.post<{ message: string; booking: Booking }>(`/bookings/${id}/payment`, data);
@@ -220,6 +243,24 @@ export const bookingService = {
   },
   adminDelete: async (id: string) => {
     const res = await api.delete<{ message: string }>(`/admin/bookings/${id}`);
+    return res.data;
+  }
+};
+
+export const reviewService = {
+  getPublicForCar: async (carId: string) => {
+    const res = await api.get<PublicCarReviews>(`/cars/${encodeURIComponent(carId)}/reviews`);
+    return res.data;
+  },
+  adminList: async (status: 'ALL' | CarReview['status'] = 'PENDING') => {
+    const res = await api.get<{ reviews: CarReview[] }>('/admin/reviews', { params: { status } });
+    return res.data.reviews;
+  },
+  adminModerate: async (id: string, status: 'APPROVED' | 'REJECTED') => {
+    const res = await api.put<{ message: string; review: CarReview }>(
+      `/admin/reviews/${encodeURIComponent(id)}/moderation`,
+      { status }
+    );
     return res.data;
   }
 };
