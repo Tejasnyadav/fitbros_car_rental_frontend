@@ -8,6 +8,9 @@ export interface User {
   updatedAt?: string;
 }
 
+export type CarPhotoView = 'left' | 'right' | 'rear' | 'interior';
+export type AdditionalCarPhotos = Partial<Record<CarPhotoView, File>>;
+
 export interface Car {
   id: string;
   name: string;
@@ -18,6 +21,10 @@ export interface Car {
   displayOrder?: number | null;
   pricePerDay: number;
   image: string;
+  leftImage?: string | null;
+  rightImage?: string | null;
+  rearImage?: string | null;
+  interiorImage?: string | null;
   status: 'AVAILABLE' | 'MAINTENANCE';
   isAvailable?: boolean; // dynamic from catalog search
   availabilityMessage?: string;

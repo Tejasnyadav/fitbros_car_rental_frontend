@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { User, Car, Booking, Notification, DashboardStats, PaymentMethod } from '../types';
+import { User, Car, Booking, Notification, DashboardStats, PaymentMethod, AdditionalCarPhotos } from '../types';
 
 const API_BASE_URL = '/api';
 
@@ -44,7 +44,7 @@ export const authService = {
 };
 
 // 2. Car Fleet Services
-const toCarFormData = (data: object, imageFile?: File) => {
+const toCarFormData = (data: object, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
   const formData = new FormData();
   for (const [key, value] of Object.entries(data)) {
     if (value !== undefined && value !== null) {
@@ -53,6 +53,11 @@ const toCarFormData = (data: object, imageFile?: File) => {
   }
   if (imageFile) {
     formData.append('image', imageFile);
+  }
+  for (const [view, file] of Object.entries(additionalPhotos ?? {})) {
+    if (file) {
+      formData.append(`${view}Image`, file);
+    }
   }
   return formData;
 };
@@ -64,10 +69,10 @@ export const carService = {
     return res.data.cars;
   },
   // Admin Fleet CRUD
-  adminCreate: async (data: Omit<Car, 'id'>, imageFile?: File) => {
+  adminCreate: async (data: Omit<Car, 'id'>, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
     const res = await api.post<{ message: string; car: Car }>(
       '/admin/cars',
-      toCarFormData(data, imageFile),
+      toCarFormData(data, imageFile, additionalPhotos),
       { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return res.data;
@@ -76,10 +81,10 @@ export const carService = {
     const res = await api.get<{ cars: Car[] }>('/admin/cars');
     return res.data.cars;
   },
-  adminUpdate: async (id: string, data: Partial<Car>, imageFile?: File) => {
+  adminUpdate: async (id: string, data: Partial<Car>, imageFile?: File, additionalPhotos?: AdditionalCarPhotos) => {
     const res = await api.put<{ message: string; car: Car }>(
       `/admin/cars/${id}`,
-      toCarFormData(data, imageFile),
+      toCarFormData(data, imageFile, additionalPhotos),
       { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return res.data;
