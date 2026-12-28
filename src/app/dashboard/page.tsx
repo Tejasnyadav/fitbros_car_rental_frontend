@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { bookingService } from '../../services/api';
 import { Booking, Notification } from '../../types';
 import { printBookingInvoice } from '../../utils/invoice';
-import { Award, AlertTriangle, CreditCard, QrCode, FileText, CheckCircle2, ChevronRight, HelpCircle, Users } from 'lucide-react';
+import { Award, AlertTriangle, CreditCard, QrCode, FileText, CheckCircle2, ChevronRight, HelpCircle, Users, Star } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
 
@@ -27,6 +27,9 @@ export default function UserDashboardPage() {
   const [payingBalanceId, setPayingBalanceId] = useState<string | null>(null);
   const [balancePaymentError, setBalancePaymentError] = useState<string | null>(null);
   const [balancePaymentErrorBookingId, setBalancePaymentErrorBookingId] = useState<string | null>(null);
+  const [reviewDrafts, setReviewDrafts] = useState<Record<string, { rating: number; comment: string }>>({});
+  const [reviewSubmittingId, setReviewSubmittingId] = useState<string | null>(null);
+  const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
 
   const fetchDashboardData = async () => {
     try {
@@ -265,6 +268,30 @@ export default function UserDashboardPage() {
     }
     if (!printBookingInvoice(booking)) {
       alert('Please allow pop-ups to print or save the invoice.');
+    }
+  };
+
+  const submitReview = async (booking: Booking) => {
+    const draft = reviewDrafts[booking.id] ?? {
+      rating: booking.review?.rating ?? 5,
+      comment: booking.review?.comment ?? ''
+    };
+    setReviewSubmittingId(booking.id);
+    setReviewErrors((current) => ({ ...current, [booking.id]: '' }));
+    try {
+      const response = await bookingService.submitReview(booking.id, draft);
+      setBookingHistory((current) => current.map((item) =>
+        item.id === booking.id ? { ...item, review: response.review } : item
+      ));
+      setReviewDrafts((current) => ({ ...current, [booking.id]: draft }));
+    } catch (error: unknown) {
+      const message = isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
+      setReviewErrors((current) => ({
+        ...current,
+        [booking.id]: message || 'Failed to submit your review. Please try again.'
+      }));
+    } finally {
+      setReviewSubmittingId(null);
     }
   };
 
@@ -552,7 +579,9 @@ export default function UserDashboardPage() {
                     </p>
                   </div>
                   <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded ${
-                    booking.status === 'CLOSED' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'
+                    booking.status === 'CLOSED' || booking.status === 'COMPLETED'
+                      ? 'bg-green-500/10 text-green-500'
+                      : 'bg-red-500/10 text-red-500'
                   }`}>
                     {booking.status}
                   </span>
@@ -577,7 +606,8 @@ export default function UserDashboardPage() {
                     </button>
                   )}
                 </div>
-                {booking.balancePayment?.status === 'PENDING' && booking.status === 'CLOSED' && (
+                {booking.balancePayment?.status === 'PENDING'
+                  && (booking.status === 'COMPLETED' || booking.status === 'CLOSED') && (
                   <div className="border-t border-white/5 pt-3">
                     <p className="text-xs text-gray-300">
                       Remaining balance due: <span className="font-bold text-yellow-400">₹{booking.balancePayment.amount.toFixed(2)}</span>
@@ -594,6 +624,78 @@ export default function UserDashboardPage() {
                       {payingBalanceId === booking.id ? 'Verifying payment...' : 'Pay Remaining Balance'}
                     </button>
                   </div>
+                )}
+                {(booking.status === 'COMPLETED' || booking.status === 'CLOSED') && (
+                  <section className="border-t border-white/5 pt-4">
+                    <h5 className="text-xs font-bold text-white">Your vehicle review</h5>
+                    {booking.review?.status === 'APPROVED' ? (
+                      <p className="mt-2 text-xs text-green-400">Your review is approved and visible to customers.</p>
+                    ) : booking.review?.status === 'PENDING' ? (
+                      <p className="mt-2 text-xs text-yellow-400">Your review is waiting for admin approval.</p>
+                    ) : (
+                      <>
+                        {booking.review?.status === 'REJECTED' && (
+                          <p className="mt-2 text-xs text-gray-400">
+                            This review was not approved. You can update it and submit it again.
+                          </p>
+                        )}
+                        <div className="mt-3 flex gap-1" aria-label="Choose a rating from 1 to 5 stars">
+                          {Array.from({ length: 5 }, (_, index) => {
+                            const rating = index + 1;
+                            const selectedRating = reviewDrafts[booking.id]?.rating
+                              ?? booking.review?.rating
+                              ?? 5;
+                            return (
+                              <button
+                                key={rating}
+                                type="button"
+                                onClick={() => setReviewDrafts((current) => ({
+                                  ...current,
+                                  [booking.id]: {
+                                    rating,
+                                    comment: current[booking.id]?.comment ?? booking.review?.comment ?? ''
+                                  }
+                                }))}
+                                aria-label={`${rating} star${rating === 1 ? '' : 's'}`}
+                                aria-pressed={selectedRating === rating}
+                                className="rounded p-1 text-yellow-400 hover:bg-white/5"
+                              >
+                                <Star className={`h-4 w-4 ${rating <= selectedRating ? 'fill-current' : ''}`} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <textarea
+                          value={reviewDrafts[booking.id]?.comment ?? booking.review?.comment ?? ''}
+                          onChange={(event) => setReviewDrafts((current) => ({
+                            ...current,
+                            [booking.id]: {
+                              rating: current[booking.id]?.rating ?? booking.review?.rating ?? 5,
+                              comment: event.target.value
+                            }
+                          }))}
+                          minLength={10}
+                          maxLength={2000}
+                          rows={3}
+                          placeholder="How was your rental experience? (10–2,000 characters)"
+                          className="mt-2 w-full rounded-lg border border-white/10 bg-[#0A0A0A] p-3 text-xs text-white placeholder:text-gray-600 focus:border-yellow-400 focus:outline-none"
+                          required
+                        />
+                        {reviewErrors[booking.id] && (
+                          <p className="mt-2 text-xs text-red-400">{reviewErrors[booking.id]}</p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => submitReview(booking)}
+                          disabled={reviewSubmittingId !== null
+                            || (reviewDrafts[booking.id]?.comment ?? booking.review?.comment ?? '').trim().length < 10}
+                          className="mt-3 rounded-lg bg-yellow-400 px-4 py-2 text-[10px] font-extrabold uppercase tracking-wider text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {reviewSubmittingId === booking.id ? 'Submitting...' : 'Submit review for approval'}
+                        </button>
+                      </>
+                    )}
+                  </section>
                 )}
               </div>
             ))}

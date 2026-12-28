@@ -11,11 +11,14 @@ type CarImageGalleryProps = {
 export default function CarImageGallery({ car }: CarImageGalleryProps) {
   const photos = [
     { label: 'Cover', src: car.image },
-    { label: 'Left side', src: car.leftImage },
-    { label: 'Right side', src: car.rightImage },
-    { label: 'Rear', src: car.rearImage },
-    { label: 'Interior', src: car.interiorImage }
-  ].filter((photo): photo is { label: string; src: string } => Boolean(photo.src));
+    ...(car.photos ?? [
+      car.leftImage,
+      car.rightImage,
+      car.rearImage,
+      car.interiorImage
+    ].filter((photo): photo is string => Boolean(photo)))
+      .map((src, index) => ({ label: `Photo ${index + 1}`, src }))
+  ];
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const activePhoto = photos[activePhotoIndex] ?? photos[0];
 
@@ -33,7 +36,7 @@ export default function CarImageGallery({ car }: CarImageGalleryProps) {
         />
       </div>
       {photos.length > 1 && (
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5" aria-label="More vehicle photos">
+        <div className="flex gap-2 overflow-x-auto pb-1" aria-label="More vehicle photos">
           {photos.map((photo, index) => (
             <button
               key={photo.label}
@@ -41,7 +44,7 @@ export default function CarImageGallery({ car }: CarImageGalleryProps) {
               onClick={() => setActivePhotoIndex(index)}
               aria-label={`Show ${photo.label.toLowerCase()} photo`}
               aria-pressed={activePhotoIndex === index}
-              className={`relative aspect-[4/3] overflow-hidden rounded-lg border transition-colors ${
+              className={`relative aspect-[4/3] w-24 shrink-0 overflow-hidden rounded-lg border transition-colors ${
                 activePhotoIndex === index
                   ? 'border-yellow-400'
                   : 'border-white/10 hover:border-white/40'

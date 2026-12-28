@@ -113,6 +113,7 @@ export default function Navbar() {
             <a href="/admin/dashboard" className={`text-sm hover:text-yellow-400 transition-colors ${pathname === '/admin/dashboard' ? 'text-yellow-400' : 'text-gray-300'}`}>Analytics</a>
             <a href="/admin/bookings" className={`text-sm hover:text-yellow-400 transition-colors ${pathname === '/admin/bookings' ? 'text-yellow-400' : 'text-gray-300'}`}>Bookings</a>
             <a href="/admin/cars" className={`text-sm hover:text-yellow-400 transition-colors ${pathname === '/admin/cars' ? 'text-yellow-400' : 'text-gray-300'}`}>Fleet CRUD</a>
+            <a href="/admin/reviews" className={`text-sm hover:text-yellow-400 transition-colors ${pathname === '/admin/reviews' ? 'text-yellow-400' : 'text-gray-300'}`}>Reviews</a>
           </>
         )}
       </div>

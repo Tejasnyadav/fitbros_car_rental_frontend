@@ -8,9 +8,6 @@ export interface User {
   updatedAt?: string;
 }
 
-export type CarPhotoView = 'left' | 'right' | 'rear' | 'interior';
-export type AdditionalCarPhotos = Partial<Record<CarPhotoView, File>>;
-
 export interface Car {
   id: string;
   name: string;
@@ -21,6 +18,7 @@ export interface Car {
   displayOrder?: number | null;
   pricePerDay: number;
   image: string;
+  photos?: string[];
   leftImage?: string | null;
   rightImage?: string | null;
   rearImage?: string | null;
@@ -43,6 +41,36 @@ export type BookingStatus =
   | 'CLOSED';
 
 export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED';
+export type CarReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface CarReview {
+  id: string;
+  bookingId: string;
+  carId: string;
+  userId: string;
+  rating: number;
+  comment: string;
+  status: CarReviewStatus;
+  createdAt: string;
+  updatedAt?: string;
+  user?: Pick<User, 'id' | 'name' | 'email'>;
+  car?: Pick<Car, 'id' | 'name' | 'image'>;
+  booking?: Pick<Booking, 'id' | 'fromDate' | 'toDate'>;
+}
+
+export interface PublicCarReview {
+  id: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  user: Pick<User, 'name'>;
+}
+
+export interface PublicCarReviews {
+  reviews: PublicCarReview[];
+  averageRating: number | null;
+  reviewCount: number;
+}
 
 export interface Booking {
   id: string;
@@ -66,6 +94,7 @@ export interface Booking {
   payment?: Payment;
   balancePayment?: BalancePayment | null;
   invoice?: Invoice;
+  review?: CarReview | null;
   extensions?: BookingExtension[];
   createdAt: string;
   updatedAt: string;

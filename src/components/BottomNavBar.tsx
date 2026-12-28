@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Search, User, Phone, TrendingUp, ClipboardCheck, Car } from 'lucide-react';
+import { Search, User, Phone, TrendingUp, ClipboardCheck, Car, Star } from 'lucide-react';
 
 export default function BottomNavBar() {
   const pathname = usePathname();
@@ -53,6 +53,11 @@ export default function BottomNavBar() {
       label: 'Fleet',
       icon: Car,
       path: '/admin/cars',
+    },
+    {
+      label: 'Reviews',
+      icon: Star,
+      path: '/admin/reviews',
     },
   ];
 

@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import CarImageGallery from '../../../components/CarImageGallery';
-import { getPublicCar } from '../../../utils/public-cars';
+import CarReviewsSection from '../../../components/CarReviewsSection';
+import { getPublicCar, getPublicCarReviews } from '../../../utils/public-cars';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,7 @@ export async function generateMetadata({ params }: CarPageProps): Promise<Metada
 export default async function CarPage({ params }: CarPageProps) {
   const { id } = await params;
   const car = await getCarOrNotFound(id);
+  const reviewData = await getPublicCarReviews(id);
 
   return (
     <article className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
@@ -95,6 +97,7 @@ export default async function CarPage({ params }: CarPageProps) {
           </Link>
         </div>
       </div>
+      <CarReviewsSection carName={car.name} reviewData={reviewData} />
     </article>
   );
 }
